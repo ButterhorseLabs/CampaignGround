@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { db, numbered } from "@/lib/db";
 import type { DashboardMetrics, DashboardTask } from "@/lib/types";
 import { requireCampaignAccess } from "@/lib/api-auth";
 
@@ -82,22 +82,21 @@ export async function GET(req: NextRequest) {
     db.task.count({ where: { campaignId, status: { in: OPEN_TASK } } }),
     db.task.count({ where: { campaignId, status: { in: OPEN_TASK }, dueDate: { lt: todayDue } } }),
     // A door is a household; a visit without one counts the voter (or the visit) as its own door.
-    db.$queryRaw<{ visits: number; doors: number }[]>`
-      SELECT COUNT(*)::int AS "visits", COUNT(DISTINCT COALESCE("householdId", "voterId", "id"))::int AS "doors"
+    db.$queryRaw<{ visits: bigint; doors: bigint }[]>`
+      SELECT COUNT(*) AS "visits", COUNT(DISTINCT COALESCE("householdId", "voterId", "id")) AS "doors"
       FROM "CanvassLog" WHERE "campaignId" = ${campaignId}`,
     db.callLog.count({ where: { campaignId } }),
     db.callLog.count({ where: { campaignId, outcome: "contacted" } }),
     db.voter.groupBy({ by: ["supportLevel"], where: { campaignId }, _count: { _all: true } }),
-    db.$queryRaw<{ day: string; n: number }[]>`
-      SELECT to_char(("contactedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS "day", COUNT(*)::int AS "n"
-      FROM "CanvassLog"
-      WHERE "campaignId" = ${campaignId} AND "contactedAt" >= ${new Date(now.getTime() - (TREND_DAYS + 1) * DAY_MS)}
-      GROUP BY 1`,
-    db.$queryRaw<{ day: string; n: number }[]>`
-      SELECT to_char(("calledAt" AT TIME ZONE 'UTC') AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS "day", COUNT(*)::int AS "n"
-      FROM "CallLog"
-      WHERE "campaignId" = ${campaignId} AND "calledAt" >= ${new Date(now.getTime() - (TREND_DAYS + 1) * DAY_MS)}
-      GROUP BY 1`,
+    // SQLite has no time zones, so the trend window's timestamps are bucketed into `tz` days below.
+    db.canvassLog.findMany({
+      where: { campaignId, contactedAt: { gte: new Date(now.getTime() - (TREND_DAYS + 1) * DAY_MS) } },
+      select: { contactedAt: true },
+    }),
+    db.callLog.findMany({
+      where: { campaignId, calledAt: { gte: new Date(now.getTime() - (TREND_DAYS + 1) * DAY_MS) } },
+      select: { calledAt: true },
+    }),
     // Owners: everything due today or overdue. Members: their own open tasks.
     db.task.findMany({
       where: isOwner
@@ -136,13 +135,13 @@ export async function GET(req: NextRequest) {
       orderBy: { updatedAt: "desc" },
       take: 2,
     }),
-    db.$queryRaw<{ name: string; total: number; supporters: number; contacted: number }[]>`
+    db.$queryRaw<{ name: string; total: bigint; supporters: bigint; contacted: bigint }[]>`
       SELECT p."name",
-             COUNT(*)::int AS "total",
-             (COUNT(*) FILTER (WHERE v."supportLevel" IN ('strong-support', 'lean-support')))::int AS "supporters",
-             (COUNT(*) FILTER (WHERE
+             COUNT(*) AS "total",
+             COUNT(*) FILTER (WHERE v."supportLevel" IN ('strong-support', 'lean-support')) AS "supporters",
+             COUNT(*) FILTER (WHERE
                EXISTS (SELECT 1 FROM "CallLog" c WHERE c."voterId" = v."id" AND c."outcome" = 'contacted')
-               OR EXISTS (SELECT 1 FROM "CanvassLog" k WHERE k."voterId" = v."id" AND k."outcome" = 'contacted')))::int AS "contacted"
+               OR EXISTS (SELECT 1 FROM "CanvassLog" k WHERE k."voterId" = v."id" AND k."outcome" = 'contacted')) AS "contacted"
       FROM "Precinct" p JOIN "Voter" v ON v."precinctId" = p."id"
       WHERE p."campaignId" = ${campaignId}
       GROUP BY p."id", p."name"`,
@@ -150,7 +149,16 @@ export async function GET(req: NextRequest) {
     isOwner ? loadFundraising(campaignId, campaign.fundraisingGoalCents) : null,
   ]);
 
-  const countOn = (rows: { day: string; n: number }[], day: string) => rows.find((r) => r.day === day)?.n ?? 0;
+  const perDay = (times: Date[]) => {
+    const counts = new Map<string, number>();
+    for (const at of times) {
+      const day = localDay(at, tz);
+      counts.set(day, (counts.get(day) ?? 0) + 1);
+    }
+    return counts;
+  };
+  const visitsOn = perDay(visitsByDay.map((v) => v.contactedAt));
+  const callsOn = perDay(callsByDay.map((c) => c.calledAt));
   const tasks: DashboardTask[] = todayTasks.map((t) => {
     const due = t.dueDate?.toISOString().slice(0, 10) ?? null;
     return {
@@ -213,20 +221,20 @@ export async function GET(req: NextRequest) {
       upcomingEvents: upcomingEventCount,
       tasksOpen,
       tasksOverdue,
-      canvassDoors: visitTotals.doors,
-      canvassVisits: visitTotals.visits,
+      canvassDoors: Number(visitTotals.doors),
+      canvassVisits: Number(visitTotals.visits),
       callsMade,
       callsContacted,
     },
     today: {
       tasks,
-      yesterday: { visits: countOn(visitsByDay, yesterday), calls: countOn(callsByDay, yesterday) },
+      yesterday: { visits: visitsOn.get(yesterday) ?? 0, calls: callsOn.get(yesterday) ?? 0 },
       onRoster: isOwner || !!me,
     },
     fundraising,
     outreach: {
       supportBreakdown: supportBreakdown.map((s) => ({ level: s.supportLevel, count: s._count._all })),
-      byDay: trendDays.map((date) => ({ date, visits: countOn(visitsByDay, date), calls: countOn(callsByDay, date) })),
+      byDay: trendDays.map((date) => ({ date, visits: visitsOn.get(date) ?? 0, calls: callsOn.get(date) ?? 0 })),
     },
     upcomingEvents: upcomingEvents.map((e) => ({
       id: e.id,
@@ -245,7 +253,7 @@ export async function GET(req: NextRequest) {
       createdAt: e.createdAt.toISOString(),
     })),
     recentActivity,
-    precincts: precincts.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })),
+    precincts: precincts.map(numbered).sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })),
   };
 
   return NextResponse.json(result);

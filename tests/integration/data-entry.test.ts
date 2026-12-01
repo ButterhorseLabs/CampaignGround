@@ -174,6 +174,17 @@ describe("voter import", () => {
     expect(await testDb.household.count({ where: { campaignId } })).toBe(1);
   });
 
+  test("a voter already on the list matches regardless of name case", async () => {
+    const body = await (
+      await post(owner.cookie, "/api/voters/import", {
+        campaignId,
+        rows: [{ firstName: "ANA", lastName: "lopez", address: "12 Main St." }],
+      })
+    ).json();
+    expect(body.created).toBe(0);
+    expect(body.skipped).toEqual([{ row: 1, reason: "Duplicate of an existing voter" }]);
+  });
+
   test("rejects more than 5000 rows per request", async () => {
     const big = Array.from({ length: 5001 }, (_, i) => ({ firstName: "A", lastName: `B${i}` }));
     expect((await post(owner.cookie, "/api/voters/import", { campaignId, rows: big })).status).toBe(400);

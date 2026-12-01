@@ -31,16 +31,20 @@ export async function GET(req: NextRequest) {
   const claimedSince = new Date(Date.now() - CLAIM_TTL_MS);
 
   const [rows, campaign] = await Promise.all([
-    db.$queryRaw<(Omit<QueueVoter, "lastCalledAt"> & { lastCalledAt: Date | null; remaining: number })[]>`
+    // SQLite has no LATERAL join, so the latest call per voter comes from a ranked CTE.
+    // Raw-query integers (COUNT) come back as bigint.
+    db.$queryRaw<(Omit<QueueVoter, "lastCalledAt"> & { lastCalledAt: Date | null; remaining: bigint })[]>`
+      WITH lc AS (
+        SELECT c."voterId", c."outcome", c."calledAt",
+               ROW_NUMBER() OVER (PARTITION BY c."voterId" ORDER BY c."calledAt" DESC) AS "rn"
+        FROM "CallLog" c WHERE c."campaignId" = ${access.campaignId}
+      )
       SELECT v."id", v."firstName", v."lastName", v."phone", v."supportLevel",
              p."name" AS "precinctName", lc."outcome" AS "lastOutcome", lc."calledAt" AS "lastCalledAt",
-             (COUNT(*) OVER ())::int AS "remaining"
+             COUNT(*) OVER () AS "remaining"
       FROM "Voter" v
       LEFT JOIN "Precinct" p ON p."id" = v."precinctId"
-      LEFT JOIN LATERAL (
-        SELECT c."outcome", c."calledAt" FROM "CallLog" c
-        WHERE c."voterId" = v."id" ORDER BY c."calledAt" DESC LIMIT 1
-      ) lc ON true
+      LEFT JOIN lc ON lc."voterId" = v."id" AND lc."rn" = 1
       WHERE v."campaignId" = ${access.campaignId}
         AND COALESCE(v."phone", '') <> ''
         AND v."supportLevel" IN ('undecided', 'lean-support', 'unknown')
@@ -61,7 +65,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     items: rows.map(({ remaining: _remaining, ...v }) => ({ ...v, lastCalledAt: v.lastCalledAt?.toISOString() ?? null })),
-    remaining: rows[0]?.remaining ?? 0,
+    remaining: Number(rows[0]?.remaining ?? 0),
     campaign: { ...campaign, electionDate: campaign.electionDate.toISOString() },
   });
 }

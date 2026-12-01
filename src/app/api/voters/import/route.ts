@@ -41,16 +41,13 @@ export async function POST(req: NextRequest) {
     async (tx) => {
       // Load only what this request's rows could match, not the whole campaign.
       const [existingVoters, existingPrecincts, existingHouseholds] = await Promise.all([
-        tx.voter.findMany({
-          where: {
-            campaignId,
-            OR: [
-              { countyVoterId: { in: distinct(rows.map((r) => r.countyVoterId)) } },
-              { lastName: { in: distinct(rows.map((r) => r.lastName)), mode: "insensitive" } },
-            ],
-          },
-          select: { firstName: true, lastName: true, registeredAddress: true, countyVoterId: true },
-        }),
+        // Raw for a case-insensitive last-name match, which Prisma lacks on SQLite.
+        // json_each keeps each list one bound parameter, however many rows.
+        tx.$queryRaw<{ firstName: string; lastName: string; registeredAddress: string | null; countyVoterId: string | null }[]>`
+          SELECT "firstName", "lastName", "registeredAddress", "countyVoterId" FROM "Voter"
+          WHERE "campaignId" = ${campaignId}
+            AND ("countyVoterId" IN (SELECT value FROM json_each(${JSON.stringify(distinct(rows.map((r) => r.countyVoterId)))}))
+              OR lower("lastName") IN (SELECT value FROM json_each(${JSON.stringify(distinct(rows.map((r) => r.lastName?.toLowerCase())))})))`,
         tx.precinct.findMany({ where: { campaignId }, select: { id: true, name: true } }),
         tx.household.findMany({
           where: { campaignId, zip: { in: [...new Set(rows.map((r) => r.zip ?? ""))] } },

@@ -42,6 +42,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Switched the datastore from Postgres to SQLite, so a deployment is one
+  container plus a volume mounted at `/data` — no separate database service.
+  Existing Postgres data is not migrated automatically; export it before
+  upgrading. Voter and donor search, and duplicate detection on voter import,
+  are case-insensitive for ASCII letters only.
 - Walk lists now cover every door in a precinct, plus "No precinct", in
   street order (street name, then house number as a number), one page at a
   time (`GET /api/walk-lists`, `GET /api/walk-lists/doors`). They replace the

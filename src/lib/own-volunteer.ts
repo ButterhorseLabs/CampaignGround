@@ -17,10 +17,11 @@ export async function linkOwnVolunteer(campaignId: string, userId: string, clien
   });
 
   try {
-    const unlinked = await client.volunteer.findFirst({
-      where: { campaignId, userId: null, email: { equals: user.email, mode: "insensitive" } },
-      orderBy: { createdAt: "asc" },
-    });
+    // COLLATE NOCASE: Prisma has no case-insensitive mode on SQLite (ASCII only, like emails).
+    const [unlinked] = await client.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "Volunteer"
+      WHERE "campaignId" = ${campaignId} AND "userId" IS NULL AND "email" = ${user.email} COLLATE NOCASE
+      ORDER BY "createdAt" LIMIT 1`;
     if (unlinked) {
       return await client.volunteer.update({ where: { id: unlinked.id }, data: { userId } });
     }

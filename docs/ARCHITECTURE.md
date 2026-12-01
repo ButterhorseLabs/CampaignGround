@@ -2,7 +2,7 @@
 
 ## Tech stack
 
-Next.js 16 (App Router), React 19, TypeScript (strict), Prisma 6 + PostgreSQL, next-auth v4 (Credentials provider, JWT sessions), Tailwind CSS 4 + shadcn/ui + Radix, TanStack React Query, Zustand (UI state only), Postmark (transactional email), Bun (package manager + runtime).
+Next.js 16 (App Router), React 19, TypeScript (strict), Prisma 6 + SQLite, next-auth v4 (Credentials provider, JWT sessions), Tailwind CSS 4 + shadcn/ui + Radix, TanStack React Query, Zustand (UI state only), Postmark (transactional email), Bun (package manager + runtime).
 
 ## Routing model
 
@@ -60,7 +60,7 @@ Every campaign-scoped model carries a `campaignId`; nothing is queried without g
 
 ## Deployment
 
-`Dockerfile` builds with `bun install --frozen-lockfile`, runs `prisma generate` + `bun run build`, and its `CMD` runs `prisma migrate deploy` before starting the server — every deploy applies pending migrations automatically. `railway.json` sets `numReplicas: 1` (required by the in-memory rate limiter, see above) and points at the Dockerfile build.
+`Dockerfile` builds with `bun install --frozen-lockfile`, runs `prisma generate` + `bun run build`, and its `CMD` runs `prisma migrate deploy` before starting the server — every deploy applies pending migrations automatically. The SQLite database lives at `/data/campaignground.db`, so `/data` must be a persistent volume. `railway.json` sets `numReplicas: 1` (required by the in-memory rate limiter and by SQLite's single-file storage) and points at the Dockerfile build.
 
 ## Known limitations
 

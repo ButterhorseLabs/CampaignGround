@@ -1,9 +1,8 @@
 import { PrismaClient } from "@prisma/client";
 
-// All app tables, in no particular order — TRUNCATE ... CASCADE handles FK
-// dependencies regardless of listed order. Used to reset the test database
-// to a clean slate before a test run, so tests never see stale data from a
-// previous run.
+// All app tables, in no particular order — foreign-key checks are deferred
+// to commit, by which point every table is empty. Used to reset the test
+// database to a clean slate mid-run (see 00-onboarding.test.ts).
 const TABLES = [
   "User",
   "Campaign",
@@ -27,8 +26,10 @@ const TABLES = [
 export async function resetTestDatabase(testUrl: string): Promise<void> {
   const client = new PrismaClient({ datasources: { db: { url: testUrl } } });
   try {
-    const quoted = TABLES.map((t) => `"${t}"`).join(", ");
-    await client.$executeRawUnsafe(`TRUNCATE TABLE ${quoted} RESTART IDENTITY CASCADE`);
+    await client.$transaction([
+      client.$executeRawUnsafe("PRAGMA defer_foreign_keys = ON"),
+      ...TABLES.map((t) => client.$executeRawUnsafe(`DELETE FROM "${t}"`)),
+    ]);
   } finally {
     await client.$disconnect();
   }

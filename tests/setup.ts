@@ -1,19 +1,19 @@
 // Preloaded once before the whole `bun test` run (see bunfig.toml). Spins up
-// a dedicated test Postgres database and the real standalone production
+// a fresh SQLite test database file and the real standalone production
 // server against it, so integration tests exercise the actual built app —
 // not a dev server, not mocked route handlers — matching how every flow in
 // this app was manually verified during development.
 import { afterAll } from "bun:test";
-import { existsSync } from "fs";
-import { deriveTestDbUrl, ensureTestDatabase } from "./helpers/db";
-import { resetTestDatabase } from "./helpers/reset";
+import { existsSync, rmSync } from "fs";
+import { resolve } from "path";
 
-const BASE_DATABASE_URL =
-  process.env.DATABASE_URL ?? "postgresql://campaignground:campaignground@localhost:55432/campaignground";
-export const TEST_DATABASE_URL = deriveTestDbUrl(BASE_DATABASE_URL);
-
-// Override with TEST_PORT (and a distinct DATABASE_URL) to run several suites side by side.
+// Override with TEST_PORT to run several suites side by side; each port gets its own database file.
 export const TEST_PORT = Number(process.env.TEST_PORT ?? 3099);
+
+// Absolute path: Prisma resolves relative SQLite paths against schema.prisma,
+// which the standalone server can't see. Never the dev/prod database file.
+const TEST_DB_PATH = resolve(`prisma/test-${TEST_PORT}.db`);
+export const TEST_DATABASE_URL = `file:${TEST_DB_PATH.replaceAll("\\", "/")}`;
 export const TEST_BASE_URL = `http://localhost:${TEST_PORT}`;
 export const TEST_WEBHOOK_USERNAME = "test-webhook-user";
 export const TEST_WEBHOOK_PASSWORD = "test-webhook-password";
@@ -27,7 +27,7 @@ if (!existsSync(serverEntry)) {
 }
 
 console.log("[test setup] preparing test database…");
-await ensureTestDatabase(BASE_DATABASE_URL, TEST_DATABASE_URL);
+for (const suffix of ["", "-journal", "-wal", "-shm"]) rmSync(TEST_DB_PATH + suffix, { force: true });
 
 const migrate = Bun.spawnSync({
   cmd: ["bunx", "prisma", "migrate", "deploy"],
@@ -39,11 +39,11 @@ if (migrate.exitCode !== 0) {
   throw new Error(`Failed to migrate test database: ${migrate.stderr.toString()}`);
 }
 
-await resetTestDatabase(TEST_DATABASE_URL);
-
 console.log("[test setup] starting test server on", TEST_BASE_URL, "…");
 const server = Bun.spawn({
-  cmd: ["bun", serverEntry],
+  // execPath, not "bun": on Windows "bun" can resolve to an npm .cmd shim, and
+  // server.kill() would then kill only the shim, orphaning the real server.
+  cmd: [process.execPath, serverEntry],
   env: {
     ...process.env,
     DATABASE_URL: TEST_DATABASE_URL,

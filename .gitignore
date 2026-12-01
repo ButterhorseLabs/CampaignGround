@@ -47,6 +47,9 @@ local-*
 *.log
 dev.log
 dev.out.log
+# local SQLite databases (dev.db, test.db, ci.db)
+prisma/*.db
+prisma/*.db-*
 test
 prompt
 

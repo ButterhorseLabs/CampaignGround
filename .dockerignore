@@ -5,6 +5,8 @@ node_modules
 .env.*
 !.env.example
 db
+prisma/*.db
+prisma/*.db-*
 dev.log
 server.log
 *.log

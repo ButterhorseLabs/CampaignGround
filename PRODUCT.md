@@ -33,7 +33,7 @@ Built for local races, not federal PACs. Open source (MIT), free to use on the h
 - Eight modules: Dashboard, Voters, Volunteers, Donors, Canvassing, Phone Banking, Events, Tasks.
 - Multi-campaign, multi-user, duplicate-contact prevention, team invites with bounce handling.
 - Every mutating API route is zod-validated and rate-limited.
-- Stack: Next.js 16 (App Router), React 19, TypeScript, Prisma/PostgreSQL, Tailwind CSS 4 + shadcn/ui, Bun, Docker on Railway.
+- Stack: Next.js 16 (App Router), React 19, TypeScript, Prisma/SQLite, Tailwind CSS 4 + shadcn/ui, Bun, Docker on Railway.
 - Must stay easy for anyone to deploy and run ("white-glove" openness): avoid features or dependencies that make self-hosting hard.
 - Open: specific campaign-finance and election compliance obligations are not yet defined. Do not claim compliance with any regulation until confirmed.
 

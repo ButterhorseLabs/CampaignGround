@@ -25,13 +25,14 @@ export async function GET(req: NextRequest) {
   const where: Prisma.VoterWhereInput = { campaignId: access.campaignId };
   const and: Prisma.VoterWhereInput[] = [];
   if (q) {
+    // SQLite LIKE is already case-insensitive for ASCII; Prisma rejects `mode` on SQLite.
     and.push({ OR: [
-      { firstName: { contains: q, mode: "insensitive" } },
-      { lastName: { contains: q, mode: "insensitive" } },
-      { email: { contains: q, mode: "insensitive" } },
-      { phone: { contains: q, mode: "insensitive" } },
-      { registeredAddress: { contains: q, mode: "insensitive" } },
-      { notes: { contains: q, mode: "insensitive" } },
+      { firstName: { contains: q } },
+      { lastName: { contains: q } },
+      { email: { contains: q } },
+      { phone: { contains: q } },
+      { registeredAddress: { contains: q } },
+      { notes: { contains: q } },
     ] });
   }
   if (support) {
@@ -178,18 +179,17 @@ async function duplicateVoterResponse(
   voter: { firstName: string; lastName: string; registeredAddress?: string | null },
   excludeId?: string
 ) {
-  const duplicate = await db.voter.findFirst({
-    where: {
-      campaignId,
-      id: excludeId ? { not: excludeId } : undefined,
-      firstName: { equals: voter.firstName, mode: "insensitive" },
-      lastName: { equals: voter.lastName, mode: "insensitive" },
-      registeredAddress: voter.registeredAddress
-        ? { equals: voter.registeredAddress, mode: "insensitive" }
-        : null,
-    },
-    select: { id: true },
-  });
+  // Raw for COLLATE NOCASE: Prisma has no case-insensitive mode on SQLite (ASCII only).
+  const [duplicate] = await db.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "Voter"
+    WHERE "campaignId" = ${campaignId}
+      AND "id" <> ${excludeId ?? ""}
+      AND "firstName" = ${voter.firstName} COLLATE NOCASE
+      AND "lastName" = ${voter.lastName} COLLATE NOCASE
+      AND ${voter.registeredAddress
+        ? Prisma.sql`"registeredAddress" = ${voter.registeredAddress} COLLATE NOCASE`
+        : Prisma.sql`"registeredAddress" IS NULL`}
+    LIMIT 1`;
   if (!duplicate) return null;
   return NextResponse.json(
     { error: `${voter.firstName} ${voter.lastName}${voter.registeredAddress ? " at this address" : ""} is already on your voter list.` },
