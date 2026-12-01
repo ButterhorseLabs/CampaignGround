@@ -55,7 +55,7 @@ async function postJson(cookie: string, path: string, body: unknown): Promise<Re
 }
 
 // Asserts an ISO timestamp falls between two client-side instants, with a
-// little slack for clock granularity between the test runner and Postgres.
+// little slack for clock granularity between the test runner and the server.
 function expectBetween(iso: string | null, from: number, to: number) {
   expect(iso).not.toBeNull();
   const t = new Date(iso!).getTime();

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { db, numbered } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { requireCampaignAccess, assertBelongsToCampaign, assertCanActAsVolunteer, assertCanUndoContact } from "@/lib/api-auth";
 import { parseBody, parseQuery } from "@/lib/api-validate";
@@ -30,11 +30,11 @@ export async function GET(req: NextRequest) {
       take: limit,
     }),
     // Campaign-wide totals: never narrowed by the outcome filter or capped by the page size.
-    db.$queryRaw<{ calls: number; contacted: number; noAnswer: number; avgLengthSec: number }[]>`
-      SELECT COUNT(*)::int AS "calls",
-             (COUNT(*) FILTER (WHERE "outcome" = 'contacted'))::int AS "contacted",
-             (COUNT(*) FILTER (WHERE "outcome" = 'no-answer'))::int AS "noAnswer",
-             COALESCE(ROUND(AVG("callLengthSec") FILTER (WHERE "callLengthSec" > 0)), 0)::int AS "avgLengthSec"
+    db.$queryRaw<{ calls: bigint; contacted: bigint; noAnswer: bigint; avgLengthSec: bigint }[]>`
+      SELECT COUNT(*) AS "calls",
+             COUNT(*) FILTER (WHERE "outcome" = 'contacted') AS "contacted",
+             COUNT(*) FILTER (WHERE "outcome" = 'no-answer') AS "noAnswer",
+             CAST(COALESCE(ROUND(AVG("callLengthSec") FILTER (WHERE "callLengthSec" > 0)), 0) AS INTEGER) AS "avgLengthSec"
       FROM "CallLog" WHERE "campaignId" = ${access.campaignId}`,
   ]);
 
@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
       calledAt: l.calledAt.toISOString(),
       createdAt: l.createdAt.toISOString(),
     })),
-    summary,
+    summary: numbered(summary),
   });
 }
 

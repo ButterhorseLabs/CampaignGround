@@ -11,13 +11,13 @@ export async function GET(req: NextRequest) {
 
   // A door is a household; a voter without one is their own door (same rule as buildDoors).
   const [counts, precincts] = await Promise.all([
-    db.$queryRaw<{ precinctId: string | null; doors: number }[]>`
-      SELECT "precinctId", COUNT(DISTINCT COALESCE("householdId", "id"))::int AS "doors"
+    db.$queryRaw<{ precinctId: string | null; doors: bigint }[]>`
+      SELECT "precinctId", COUNT(DISTINCT COALESCE("householdId", "id")) AS "doors"
       FROM "Voter" WHERE "campaignId" = ${access.campaignId}
       GROUP BY "precinctId"`,
     db.precinct.findMany({ where: { campaignId: access.campaignId }, select: { id: true, name: true } }),
   ]);
-  const doorsIn = new Map(counts.map((c) => [c.precinctId, c.doors]));
+  const doorsIn = new Map(counts.map((c) => [c.precinctId, Number(c.doors)]));
 
   const items = precincts
     .filter((p) => doorsIn.has(p.id))

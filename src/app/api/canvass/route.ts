@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { db, numbered } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { requireCampaignAccess, assertBelongsToCampaign, assertCanActAsVolunteer, assertCanUndoContact } from "@/lib/api-auth";
 import { parseBody, parseQuery } from "@/lib/api-validate";
@@ -34,12 +34,12 @@ export async function GET(req: NextRequest) {
     }),
     // Campaign-wide totals: never narrowed by the outcome filter or capped by the page size.
     // A door is a household; a visit without one counts the voter (or the visit) as its own door.
-    db.$queryRaw<{ attempts: number; doors: number; contacted: number; notHome: number; yardSigns: number }[]>`
-      SELECT COUNT(*)::int AS "attempts",
-             COUNT(DISTINCT COALESCE("householdId", "voterId", "id"))::int AS "doors",
-             (COUNT(*) FILTER (WHERE "outcome" = 'contacted'))::int AS "contacted",
-             (COUNT(*) FILTER (WHERE "outcome" = 'not-home'))::int AS "notHome",
-             (COUNT(*) FILTER (WHERE "yardSign"))::int AS "yardSigns"
+    db.$queryRaw<{ attempts: bigint; doors: bigint; contacted: bigint; notHome: bigint; yardSigns: bigint }[]>`
+      SELECT COUNT(*) AS "attempts",
+             COUNT(DISTINCT COALESCE("householdId", "voterId", "id")) AS "doors",
+             COUNT(*) FILTER (WHERE "outcome" = 'contacted') AS "contacted",
+             COUNT(*) FILTER (WHERE "outcome" = 'not-home') AS "notHome",
+             COUNT(*) FILTER (WHERE "yardSign") AS "yardSigns"
       FROM "CanvassLog" WHERE "campaignId" = ${access.campaignId}`,
   ]);
 
@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
       contactedAt: l.contactedAt.toISOString(),
       createdAt: l.createdAt.toISOString(),
     })),
-    summary,
+    summary: numbered(summary),
   });
 }
 

@@ -3,20 +3,22 @@ import { db } from "@/lib/db";
 import { requirePlatformOwner } from "@/lib/api-auth";
 import { summarizeFunnel, type FunnelRow } from "@/lib/activation-funnel";
 
+// SQLite returns MIN() over a DateTime column as epoch-ms bigint, not a Date,
+// and COUNT() as bigint.
 interface FunnelQueryRow {
   campaignId: string;
   campaignName: string;
   officeSought: string;
   ownerName: string | null;
-  teamSize: number;
+  teamSize: bigint;
   signedUpAt: Date;
-  firstVoterAt: Date | null;
-  firstVolunteerAt: Date | null;
-  firstInviteAt: Date | null;
-  activatedAt: Date | null;
+  firstVoterAt: bigint | null;
+  firstVolunteerAt: bigint | null;
+  firstInviteAt: bigint | null;
+  activatedAt: bigint | null;
 }
 
-const iso = (d: Date | null) => d?.toISOString() ?? null;
+const iso = (ms: bigint | null) => (ms === null ? null : new Date(Number(ms)).toISOString());
 
 // GET /api/platform/funnel — per-campaign setup step times, signup through
 // activation, worked out from records the app already stores. Only campaign
@@ -36,7 +38,7 @@ export async function GET() {
       (SELECT u."name" FROM "CampaignMembership" m JOIN "User" u ON u."id" = m."userId"
         WHERE m."campaignId" = c."id" AND m."role" = 'owner'
         ORDER BY m."createdAt" LIMIT 1) AS "ownerName",
-      (SELECT COUNT(*)::int FROM "CampaignMembership" m WHERE m."campaignId" = c."id") AS "teamSize",
+      (SELECT COUNT(*) FROM "CampaignMembership" m WHERE m."campaignId" = c."id") AS "teamSize",
       c."createdAt" AS "signedUpAt",
       (SELECT MIN(v."createdAt") FROM "Voter" v WHERE v."campaignId" = c."id") AS "firstVoterAt",
       (SELECT MIN(vol."createdAt") FROM "Volunteer" vol
@@ -46,11 +48,13 @@ export async function GET() {
             WHERE m."campaignId" = c."id" AND m."role" = 'owner' AND m."userId" = vol."userId"
           )) AS "firstVolunteerAt",
       (SELECT MIN(i."createdAt") FROM "Invite" i WHERE i."campaignId" = c."id") AS "firstInviteAt",
-      LEAST(
-        (SELECT MIN(cl."createdAt") FROM "CanvassLog" cl WHERE cl."campaignId" = c."id"),
-        (SELECT MIN(ca."createdAt") FROM "CallLog" ca WHERE ca."campaignId" = c."id")
-      ) AS "activatedAt"
+      -- Earliest of the two; SQLite's scalar MIN() is NULL if either side is.
+      MIN(COALESCE(cl."first", ca."first"), COALESCE(ca."first", cl."first")) AS "activatedAt"
     FROM "Campaign" c
+    LEFT JOIN (SELECT "campaignId", MIN("createdAt") AS "first" FROM "CanvassLog" GROUP BY "campaignId") cl
+      ON cl."campaignId" = c."id"
+    LEFT JOIN (SELECT "campaignId", MIN("createdAt") AS "first" FROM "CallLog" GROUP BY "campaignId") ca
+      ON ca."campaignId" = c."id"
     ORDER BY c."createdAt" DESC
   `;
 
@@ -59,7 +63,7 @@ export async function GET() {
     campaignName: r.campaignName,
     officeSought: r.officeSought,
     ownerName: r.ownerName,
-    teamSize: r.teamSize,
+    teamSize: Number(r.teamSize),
     signedUpAt: r.signedUpAt.toISOString(),
     firstVoterAt: iso(r.firstVoterAt),
     firstVolunteerAt: iso(r.firstVolunteerAt),
