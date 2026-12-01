@@ -41,7 +41,9 @@ if (migrate.exitCode !== 0) {
 
 console.log("[test setup] starting test server on", TEST_BASE_URL, "…");
 const server = Bun.spawn({
-  cmd: ["bun", serverEntry],
+  // execPath, not "bun": on Windows "bun" can resolve to an npm .cmd shim, and
+  // server.kill() would then kill only the shim, orphaning the real server.
+  cmd: [process.execPath, serverEntry],
   env: {
     ...process.env,
     DATABASE_URL: TEST_DATABASE_URL,
