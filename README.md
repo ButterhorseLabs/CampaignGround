@@ -33,7 +33,7 @@ More in [`docs/screenshots/`](docs/screenshots/), including mobile views.
 |---|---|
 | Framework | Next.js 16 (App Router), React 19, TypeScript (strict) |
 | Auth | next-auth v4 (Credentials provider, JWT sessions) |
-| Database | PostgreSQL via Prisma |
+| Database | SQLite via Prisma |
 | Styling | Tailwind CSS 4 + shadcn/ui + Radix primitives |
 | Data fetching | TanStack React Query |
 | Email | Postmark (transactional + bounce webhooks) |
@@ -44,16 +44,15 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full domain model, au
 
 ## Quickstart
 
-Prerequisites: [Bun](https://bun.sh), [Docker](https://docker.com) (for local Postgres).
+Prerequisites: [Bun](https://bun.sh). No database server — SQLite is a local file.
 
 ```bash
 git clone https://github.com/ButterhorseLabs/CampaignGround.git
 cd CampaignGround
 cp .env.example .env
 
-docker compose up -d          # starts local Postgres, matches .env.example out of the box
 bun install
-bunx prisma migrate deploy    # applies all migrations
+bunx prisma migrate deploy    # creates prisma/dev.db and applies all migrations
 
 bun run dev                   # http://localhost:3000
 ```
@@ -66,7 +65,7 @@ From there, either:
 
 Full reference lives in [`.env.example`](.env.example). Grouped by concern:
 
-- **Database** — `DATABASE_URL` (Postgres connection string)
+- **Database** — `DATABASE_URL` (SQLite file URL, e.g. `file:./dev.db`; the Docker image defaults to `file:/data/campaignground.db`)
 - **Auth** — `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, plus a legacy `ADMIN_EMAIL`/`ADMIN_PASSWORD_HASH` fallback only consulted during the very first `GET /api/seed` bootstrap
 - **Signup** — `MAX_USERS` (optional cap on total accounts; unset = unlimited)
 - **Email (Postmark)** — `POSTMARK_SERVER_TOKEN`, `EMAIL_FROM`, `POSTMARK_WEBHOOK_USERNAME`/`POSTMARK_WEBHOOK_PASSWORD` (Basic Auth for the bounce webhook). Without `POSTMARK_SERVER_TOKEN` set, invite emails are logged to the console instead of sent — handy for local dev.
@@ -80,13 +79,13 @@ CampaignGround ships as a standalone Docker image (`Dockerfile`) that runs `pris
 - **Dashboard**: [railway.app/new](https://railway.app/new) → **Deploy from GitHub repo** → pick your fork of this repo. Railway will detect the `Dockerfile` and `railway.json` automatically.
 - **CLI** (alternative): `railway login`, then from a clone of this repo, `railway init` to create a new project, or `railway link` to attach to one you already made in the dashboard.
 
-### 2. Add Postgres
+### 2. Add a volume for the database
 
-In the project, click **New** → **Database** → **Add PostgreSQL**. This provisions a managed Postgres instance in the same project.
+On the app service, open **Settings** → **Volumes** (or right-click the service → **Attach Volume**) and mount a volume at `/data`. The Docker image stores its SQLite database at `/data/campaignground.db` (`DATABASE_URL` is set in the `Dockerfile`, so there is nothing to configure). **Without the volume, every redeploy starts from an empty database.**
 
-### 3. Link the database to the app service
+### 3. Back up the database
 
-On the app service (not the Postgres service), go to **Variables** → **New Variable** → **Add Reference** → select the Postgres service's `DATABASE_URL`. This wires the app to the database without ever typing the connection string by hand, and it stays correct if Railway ever rotates credentials.
+The whole database is one file on that volume. Railway volume backups (service → **Backups**) cover it; there is no separate database service to manage.
 
 ### 4. Generate a public domain — and get the port binding right
 

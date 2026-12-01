@@ -25,13 +25,14 @@ export async function GET(req: NextRequest) {
   const where: Prisma.VoterWhereInput = { campaignId: access.campaignId };
   const and: Prisma.VoterWhereInput[] = [];
   if (q) {
+    // SQLite LIKE is already case-insensitive for ASCII; Prisma rejects `mode` on SQLite.
     and.push({ OR: [
-      { firstName: { contains: q, mode: "insensitive" } },
-      { lastName: { contains: q, mode: "insensitive" } },
-      { email: { contains: q, mode: "insensitive" } },
-      { phone: { contains: q, mode: "insensitive" } },
-      { registeredAddress: { contains: q, mode: "insensitive" } },
-      { notes: { contains: q, mode: "insensitive" } },
+      { firstName: { contains: q } },
+      { lastName: { contains: q } },
+      { email: { contains: q } },
+      { phone: { contains: q } },
+      { registeredAddress: { contains: q } },
+      { notes: { contains: q } },
     ] });
   }
   if (support) {
